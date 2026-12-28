@@ -1,0 +1,82 @@
+# ==============================================================================
+# File       : docker-compose.yml
+# Author     : Ali Naveed
+# Date       : 2026-12-28
+# UseCase    : Run the whole shop helpdesk on one machine: database, policy
+#              loader, API and chat screen.
+# Tech Stack : Docker Compose, PostgreSQL 17 + pgvector, FastAPI, Streamlit
+# Needs      : DB_PASSWORD set in the shell; AWS credentials in ~/.aws
+# Run        : docker compose up --build
+# ==============================================================================
+
+# settings shared by the loader and the API
+x-api-settings: &api-settings
+  AWS_REGION: us-east-1
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: shopdesk
+  DB_USER: shopdesk
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD first}
+
+services:
+
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: shopdesk
+      POSTGRES_USER: shopdesk
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD first}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U shopdesk -d shopdesk"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # fills the policy table, then stops
+  loader:
+    build: ./shop-api
+    image: shop-api:2.0
+    command: ["python", "load_policy.py"]
+    environment: *api-settings
+    volumes:
+      - ~/.aws:/home/appuser/.aws:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  shop-api:
+    image: shop-api:2.0
+    environment: *api-settings
+    volumes:
+      - ~/.aws:/home/appuser/.aws:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      loader:
+        condition: service_completed_successfully
+    # the slim image has no curl, so use python
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  shop-chat:
+    build: ./shop-chat
+    image: shop-chat:2.0
+    environment:
+      # service name works as a hostname on the compose network
+      API_URL: http://shop-api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      shop-api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db-data:

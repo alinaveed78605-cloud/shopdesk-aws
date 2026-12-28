@@ -223,4 +223,4 @@ This setup is sized for a demo. For a live shop, I would also:
 
 ## Author
 
-**Ali Naveed**, database and cloud engineer. Built with Python, FastAPI, Streamlit, PostgreSQL, Amazon Bedrock, Docker and Terraform.
+**Ali Naveed**, AI engineer. Built with Python, FastAPI, Streamlit, PostgreSQL, Amazon Bedrock, Docker and Terraform.
